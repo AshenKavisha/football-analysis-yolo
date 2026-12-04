@@ -1,0 +1,11 @@
+training/
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+input_videos/
+runs/
+datasets/
+*.pt
+*.mp4
+*.avi
+.env
