@@ -3,7 +3,7 @@ from ultralytics import YOLO
 
 BASE = Path(__file__).resolve().parent      # the folder this script lives in
 
-model = YOLO("yolov8n.pt")
+model = YOLO("models/best.pt")  # load a pretrained YOLOv8n model
 
 results = model.predict(
     str(BASE / "input_videos" / "08fd33_4.mp4"),
