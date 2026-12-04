@@ -2,7 +2,8 @@ training/
 .venv/
 __pycache__/
 .ipynb_checkpoints/
-input_videos/
+input_videos/*
+!input_videos/.gitkeep
 runs/
 datasets/
 *.pt
