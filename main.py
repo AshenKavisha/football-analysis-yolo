@@ -2,6 +2,7 @@
 from utils import read_video, save_video
 from trackers import Tracker
 
+PHASE = "phase3_player_rectangles"   # change this name each phase
 
 def main():
     # Read the video frames
@@ -10,11 +11,13 @@ def main():
     # Initialize the tracker
     tracker = Tracker('models/best.pt')
 
-    # Get object tracks
-    tracks = tracker.get_object_tracks(video_frames)
+    tracks = tracker.get_object_tracks(video_frames, read_from_stub=True, stub_path='stubs/tracks_stub.pkl')
+
+    # Draw the tracks on the video frames
+    output_video_frames = tracker.draw_annotations(video_frames, tracks)
 
     # Save the video
-    save_video(video_frames, 'output_videos/output_video.avi')
+    save_video(output_video_frames, f'output_videos/output_video_{PHASE}.avi')
 
 
 if __name__ == "__main__":
