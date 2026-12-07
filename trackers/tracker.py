@@ -3,6 +3,7 @@ import supervision as sv
 import pickle
 import os
 import cv2
+import numpy as np
 import sys
 sys.path.append('../')
 from utils import get_center_of_bbox, get_bbox_width
@@ -10,7 +11,13 @@ from utils import get_center_of_bbox, get_bbox_width
 class Tracker:
     def __init__(self, model_path):
         self.model = YOLO(model_path)  # Load the YOLO model
-        self.tracker = sv.ByteTrack()  # Initialize the tracker
+        self.tracker = sv.ByteTrack(
+            track_activation_threshold=0.25,
+            lost_track_buffer=90,
+            minimum_matching_threshold=0.85,
+            frame_rate=24,
+            minimum_consecutive_frames=3
+        )
 
     def detect_frames(self, frames):
         batch_size = 20
@@ -50,7 +57,10 @@ class Tracker:
 
             # track Objects
 
-            detection_with_tracks = self.tracker.update_with_detections(detection_supervision)
+            player_detections = detection_supervision[
+                detection_supervision.class_id == cls_names_inv["player"]
+            ]
+            detection_with_tracks = self.tracker.update_with_detections(player_detections)
 
             tracks["players"].append({})
             tracks["referees"].append({})
@@ -64,17 +74,20 @@ class Tracker:
                 if cls_id == cls_names_inv["player"]:
                     tracks["players"][frame_num][track_id] = {"bbox": bbox}
 
-                if cls_id == cls_names_inv["referee"]:
-                    tracks["referees"][frame_num][track_id] = {"bbox": bbox}      
+      
 
-            for frame_detection in detection_supervision:
+            for referee_id, frame_detection in enumerate(detection_supervision):
                 bbox = frame_detection[0].tolist()  
                 cls_id = frame_detection[3]
+
+                if cls_id == cls_names_inv["referee"]:
+                    tracks["referees"][frame_num][referee_id] = {"bbox": bbox}
 
                 if cls_id == cls_names_inv['ball']:
                     tracks['ball'][frame_num][1] = {"bbox":bbox}
 
         if stub_path is not None:
+            os.makedirs(os.path.dirname(stub_path) or '.', exist_ok=True)
             with open(stub_path, 'wb') as f:
                 pickle.dump(tracks, f)
 
@@ -117,9 +130,23 @@ class Tracker:
                 (int(x1_text), int(y1_rect + 15)),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.6,
-                (255, 255, 255),
+                (0, 0, 0),
                 2
             )
+
+        return frame
+
+    def draw_traingle (self, frame, bbox, color):
+        y = int(bbox[1])
+        x,_ =get_center_of_bbox(bbox)
+
+        triangle_points = np.array([
+            [x, y],
+            [x - 10, y - 20],
+            [x + 10, y - 20]
+        ])
+        cv2.drawContours(frame, [triangle_points], 0, color,cv2.FILLED)
+        cv2.drawContours(frame, [triangle_points], 0, (0, 0, 0), 2)
 
         return frame
 
@@ -134,13 +161,19 @@ class Tracker:
 
             # Draw Players
 
+            # Draw Players
             for track_id, player in player_dict.items():
-                frame = self.draw_ellipes(frame,player["bbox"],(0,0,255),track_id)
+                color = player.get("team_color", (0, 0, 255))
+                frame = self.draw_ellipes(frame, player["bbox"], color, track_id)
 
             #Draw Referees
 
             for track_id, referee in referee_dict.items():
-                frame = self.draw_ellipes(frame,referee["bbox"],(0,255,0),track_id)
+                frame = self.draw_ellipes(frame,referee["bbox"],(0,255,0))
+
+            #draw Ball
+            for track_id, ball in ball_dict.items():
+                frame = self.draw_traingle(frame,ball["bbox"],(0,255,0))
 
             output_video_frames.append(frame)
 
