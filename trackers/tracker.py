@@ -7,6 +7,7 @@ import numpy as np
 import sys
 sys.path.append('../')
 from utils import get_center_of_bbox, get_bbox_width
+import pandas as pd
 
 class Tracker:
     def __init__(self, model_path):
@@ -18,6 +19,18 @@ class Tracker:
             frame_rate=24,
             minimum_consecutive_frames=3
         )
+
+    def interpolate_ball_positions(self,ball_positions):
+        ball_positions = [x.get(1,{}).get('bbox',[]) for x in ball_positions]
+        df_ball_positions = pd.DataFrame(ball_positions,columns=['x1','y1','x2','y2'])
+
+        # Interpolate missing values
+        df_ball_positions = df_ball_positions.interpolate()
+        df_ball_positions = df_ball_positions.bfill()
+
+        ball_positions = [{1: {"bbox":x}} for x in df_ball_positions.to_numpy().tolist()]
+
+        return ball_positions
 
     def detect_frames(self, frames):
         batch_size = 20
@@ -56,7 +69,6 @@ class Tracker:
             # --- end of goalkeeper block ---
 
             # track Objects
-
             player_detections = detection_supervision[
                 detection_supervision.class_id == cls_names_inv["player"]
             ]
@@ -67,24 +79,30 @@ class Tracker:
             tracks["ball"].append({})
 
             for frame_detection in detection_with_tracks:
-                bbox = frame_detection[0].tolist()  
+                bbox = frame_detection[0].tolist()
                 cls_id = frame_detection[3]
                 track_id = frame_detection[4]
 
                 if cls_id == cls_names_inv["player"]:
                     tracks["players"][frame_num][track_id] = {"bbox": bbox}
 
-      
-
+            # Track referees
             for referee_id, frame_detection in enumerate(detection_supervision):
-                bbox = frame_detection[0].tolist()  
+                bbox = frame_detection[0].tolist()
                 cls_id = frame_detection[3]
 
                 if cls_id == cls_names_inv["referee"]:
                     tracks["referees"][frame_num][referee_id] = {"bbox": bbox}
 
-                if cls_id == cls_names_inv['ball']:
-                    tracks['ball'][frame_num][1] = {"bbox":bbox}
+            # Select the most confident ball detection
+            ball_detections = detection_supervision[
+                detection_supervision.class_id == cls_names_inv["ball"]
+            ]
+
+            if len(ball_detections) > 0:
+                best_ball_index = np.argmax(ball_detections.confidence)
+                bbox = ball_detections.xyxy[best_ball_index].tolist()
+                tracks["ball"][frame_num][1] = {"bbox": bbox}
 
         if stub_path is not None:
             os.makedirs(os.path.dirname(stub_path) or '.', exist_ok=True)
@@ -150,7 +168,28 @@ class Tracker:
 
         return frame
 
-    def draw_annotations(self, video_frames,tracks):
+    def draw_team_ball_control(self,frame,frame_num,team_ball_control):
+        # Draw a semi-transparent rectaggle 
+        overlay = frame.copy()
+        cv2.rectangle(overlay, (1350, 850), (1900,970), (255,255,255), -1 )
+        alpha = 0.4
+        cv2.addWeighted(overlay, alpha, frame, 1 - alpha, 0, frame)
+
+        team_ball_control_till_frame = team_ball_control[:frame_num+1]
+        # Get the number of time each team had ball control
+        team_1_num_frames = team_ball_control_till_frame[team_ball_control_till_frame==1].shape[0]
+        team_2_num_frames = team_ball_control_till_frame[team_ball_control_till_frame==2].shape[0]
+        total_frames = team_1_num_frames + team_2_num_frames
+
+        team_1 = team_1_num_frames / total_frames if total_frames > 0 else 0
+        team_2 = team_2_num_frames / total_frames if total_frames > 0 else 0
+
+        cv2.putText(frame, f"Team 1 Ball Control: {team_1*100:.2f}%",(1400,900), cv2.FONT_HERSHEY_SIMPLEX, 1, (0,0,0), 3)
+        cv2.putText(frame, f"Team 2 Ball Control: {team_2*100:.2f}%",(1400,950), cv2.FONT_HERSHEY_SIMPLEX, 1, (0,0,0), 3)
+
+        return frame
+
+    def draw_annotations(self, video_frames,tracks,team_ball_contol):
         output_video_frames = []
         for frame_num, frame in enumerate(video_frames):
             frame = frame.copy()
@@ -166,6 +205,9 @@ class Tracker:
                 color = player.get("team_color", (0, 0, 255))
                 frame = self.draw_ellipes(frame, player["bbox"], color, track_id)
 
+                if player.get('has_ball',False):
+                    frame = self.draw_traingle(frame,player["bbox"],(0,0,255))
+
             #Draw Referees
 
             for track_id, referee in referee_dict.items():
@@ -174,6 +216,9 @@ class Tracker:
             #draw Ball
             for track_id, ball in ball_dict.items():
                 frame = self.draw_traingle(frame,ball["bbox"],(0,255,0))
+
+            # Draw Team Ball Control
+            frame = self.draw_team_ball_control(frame, frame_num, team_ball_contol)
 
             output_video_frames.append(frame)
 

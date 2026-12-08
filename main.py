@@ -2,8 +2,10 @@ import cv2
 from utils import read_video, save_video
 from trackers import Tracker
 from team_assigner import TeamAssigner
-
-PHASE = "phase6_team_assigner"   # change this name each phase
+from player_ball_assigner import PlayerBallAssigner
+import pandas as pd
+import numpy as np
+PHASE = "phase8_Team_ball_control"   # change this name each phase
 
 def main():
     # Read the video frames
@@ -12,13 +14,11 @@ def main():
     # Initialize the tracker
     tracker = Tracker('models/best.pt')
 
-    tracks = tracker.get_object_tracks(video_frames, read_from_stub=True, stub_path='stubs/tracks_stub_phase5.pkl')
+    tracks = tracker.get_object_tracks(video_frames, read_from_stub=True, stub_path='stubs/tracks_stub_phase7.pkl')
 
     #assign player teams
     team_assigner = TeamAssigner()
 
-        #assign player teams
-    team_assigner = TeamAssigner()
 
     for frame_num, player_track in enumerate(tracks['players']):
         if len(player_track) >= 2:
@@ -34,10 +34,28 @@ def main():
             tracks['players'][frame_num][player_id]['team_color']= team_assigner.team_colors[team]
 
 
+    #Interpolate_Ball_positions
+    tracks["ball"] = tracker.interpolate_ball_positions(tracks["ball"])
 
+    # Assign Ball Aquisition
+        # Assign Ball Aquisition
+    player_assigner = PlayerBallAssigner()
+    team_ball_control = []
+
+    for frame_num,player_track in enumerate(tracks['players']):
+        ball_bbox = tracks['ball'][frame_num][1]['bbox']
+        assigned_player = player_assigner.assign_ball_to_player(player_track,ball_bbox)
+
+        if assigned_player != -1:
+            tracks['players'][frame_num][assigned_player]['has_ball'] = True
+            team_ball_control.append(tracks['players'][frame_num][assigned_player]['team'])
+        else:
+            team_ball_control.append(0)
+
+    team_ball_control = np.array(team_ball_control)
 
     # Draw the tracks on the video frames
-    output_video_frames = tracker.draw_annotations(video_frames, tracks)
+    output_video_frames = tracker.draw_annotations(video_frames, tracks,team_ball_control)
 
 
     # Save the video
