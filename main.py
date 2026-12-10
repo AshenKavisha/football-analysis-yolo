@@ -3,9 +3,10 @@ from utils import read_video, save_video
 from trackers import Tracker
 from team_assigner import TeamAssigner
 from player_ball_assigner import PlayerBallAssigner
+from camera_movement_estimator import CameraMovementEstimator
 import pandas as pd
 import numpy as np
-PHASE = "phase8_Team_ball_control"   # change this name each phase
+PHASE = "phase9_Camera_Movement_control"   # change this name each phase
 
 def main():
     # Read the video frames
@@ -15,6 +16,18 @@ def main():
     tracker = Tracker('models/best.pt')
 
     tracks = tracker.get_object_tracks(video_frames, read_from_stub=True, stub_path='stubs/tracks_stub_phase7.pkl')
+
+      #Interpolate_Ball_positions
+    tracks["ball"] = tracker.interpolate_ball_positions(tracks["ball"])
+
+    tracker.add_position_to_tracks(tracks)
+
+    # camera movement estimator
+    camera_movement_estimator = CameraMovementEstimator(video_frames[0])
+    camera_movement_per_frame = camera_movement_estimator.get_camera_movement(video_frames,
+                                                                                read_from_stub=True,
+                                                                                stub_path='stubs/camera_movement_stub.pkl')
+    camera_movement_estimator.add_adjust_positions_to_tracks(tracks,camera_movement_per_frame)
 
     #assign player teams
     team_assigner = TeamAssigner()
@@ -33,9 +46,6 @@ def main():
             tracks['players'][frame_num][player_id]['team']=team
             tracks['players'][frame_num][player_id]['team_color']= team_assigner.team_colors[team]
 
-
-    #Interpolate_Ball_positions
-    tracks["ball"] = tracker.interpolate_ball_positions(tracks["ball"])
 
     # Assign Ball Aquisition
         # Assign Ball Aquisition
@@ -56,6 +66,9 @@ def main():
 
     # Draw the tracks on the video frames
     output_video_frames = tracker.draw_annotations(video_frames, tracks,team_ball_control)
+
+    # Draw camera movement
+    output_video_frames = camera_movement_estimator.draw_camera_movement(output_video_frames, camera_movement_per_frame)
 
 
     # Save the video
